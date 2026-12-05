@@ -428,9 +428,11 @@
     // =========================================================================
     // 1. CRYPTOGRAPHIC AUTHENTICATION (PBKDF2-SHA256 + AES-GCM) & CLOUD SYNC
     // =========================================================================
-    const API_BASE    = (location.hostname === 'localhost' || location.hostname === '127.0.0.1') && location.port !== '5000'
-      ? 'http://localhost:5000/api'
-      : '/api';
+    const API_BASE    = (location.protocol === 'capacitor:' || location.protocol === 'file:')
+      ? 'https://gullycricket-8zhj.netlify.app/api'
+      : ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') && location.port !== '5000'
+        ? 'http://localhost:5000/api'
+        : '/api');
     const USERS_KEY   = 'cricpro_icc_v4_users';
     const SESSION_KEY = 'cricpro_icc_v4_session';
     const THEME_KEY   = 'cricpro_icc_v4_theme';

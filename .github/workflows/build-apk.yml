@@ -26,6 +26,8 @@ jobs:
       - name: Install dependencies and sync Capacitor
         run: |
           npm install
+          mkdir -p www
+          cp index.html icon.svg manifest.json sw.js www/
           npx cap sync android
 
       - name: Build Debug APK
