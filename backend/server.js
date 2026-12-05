@@ -26,13 +26,30 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'index.html'));
 });
 
-mongoose
-  .connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/gullycricket')
-  .then(() => {
-    console.log('MongoDB connected');
-    app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
-  })
-  .catch((err) => {
-    console.error('MongoDB connection error:', err.message);
-    process.exit(1);
-  });
+let _dbPromise = null;
+async function connectDB() {
+  if (mongoose.connection.readyState === 1) return;
+  if (!_dbPromise) {
+    _dbPromise = mongoose
+      .connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/gullycricket')
+      .catch((err) => {
+        _dbPromise = null;
+        throw err;
+      });
+  }
+  await _dbPromise;
+}
+
+if (require.main === module) {
+  connectDB()
+    .then(() => {
+      console.log('MongoDB connected');
+      app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+    })
+    .catch((err) => {
+      console.error('MongoDB connection error:', err.message);
+      process.exit(1);
+    });
+}
+
+module.exports = { app, connectDB };
