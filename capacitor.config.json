@@ -1,0 +1,9 @@
+{
+  "appId": "com.pitchpulse.live",
+  "appName": "PitchPulse Live",
+  "webDir": "www",
+  "server": {
+    "url": "https://gullycricket-8zhj.netlify.app",
+    "cleartext": false
+  }
+}
