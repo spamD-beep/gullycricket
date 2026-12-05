@@ -4,6 +4,10 @@
   "webDir": "www",
   "server": {
     "url": "https://gullycricket-8zhj.netlify.app",
-    "cleartext": false
+    "cleartext": false,
+    "allowNavigation": [
+      "gullycricket-8zhj.netlify.app",
+      "*.netlify.app"
+    ]
   }
 }
