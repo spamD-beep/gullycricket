@@ -1,5 +1,5 @@
-const CACHE_NAME = 'pitchpulse-pwa-v1';
-const APP_SHELL = ['./', './index.html', './manifest.json', './icon.svg'];
+const CACHE_NAME = 'pitchpulse-pwa-v2';
+const APP_SHELL = ['./', './index.html', './tailwind.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

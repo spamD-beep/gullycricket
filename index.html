@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="./tailwind.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -589,19 +589,30 @@
       return !!currentUser && (currentUser.role === 'admin' || !!currentUser.canScore);
     }
 
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+      if (typeof AbortController === 'undefined') return fetch(url, options);
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function syncToCloud(silent = true) {
       if (!canManageMatchAndScore() || !currentUser.token || !navigator.onLine || isSyncing) return;
       isSyncing = true;
       const pushVersion = localStateVersion;
       try {
-        const res = await fetch(`${API_BASE}/sync/data`, {
+        const res = await fetchWithTimeout(`${API_BASE}/sync/data`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${currentUser.token}`
           },
           body: JSON.stringify({ myTeam, activeMatch, undoHistory, matchHistory })
-        });
+        }, 12000);
         if (res.ok) {
           if (localStateVersion === pushVersion) {
             localStorage.removeItem(pendingSyncKey(currentUser.id));
@@ -643,9 +654,9 @@
       }
       const versionBeforePull = localStateVersion;
       try {
-        const res = await fetch(`${API_BASE}/sync/data`, {
+        const res = await fetchWithTimeout(`${API_BASE}/sync/data`, {
           headers: { 'Authorization': `Bearer ${currentUser.token}` }
-        });
+        }, 12000);
         if (!res.ok) return false;
         const data = await res.json();
         if (currentUser.role === 'player' && typeof data.canScore === 'boolean') {
@@ -717,6 +728,9 @@
       }
       try {
         if (undoHistory.length > 10) undoHistory = undoHistory.slice(-10);
+        if (activeMatch) stripMatchPhotos(activeMatch);
+        undoHistory.forEach(stripMatchPhotos);
+        matchHistory.forEach(stripMatchPhotos);
         const payload = { myTeam, activeMatch, undoHistory, matchHistory };
         const encrypted = await encryptPayload(payload, activeEncKey);
         await idbSet(userDataKey(currentUser.id), encrypted);
@@ -1026,9 +1040,21 @@
       persistEncryptedUserData();
     }
 
+    function stripMatchPhotos(matchObj) {
+      if (!matchObj || !matchObj.teams) return matchObj;
+      ['my', 'opp'].forEach(k => {
+        if (Array.isArray(matchObj.teams[k]?.players)) {
+          matchObj.teams[k].players.forEach(p => { if (p && p.photo) p.photo = ''; });
+        }
+      });
+      return matchObj;
+    }
+
     function recordUndo() {
       if (!activeMatch) return;
-      undoHistory.push(JSON.parse(JSON.stringify(activeMatch)));
+      const snap = JSON.parse(JSON.stringify(activeMatch));
+      stripMatchPhotos(snap);
+      undoHistory.push(snap);
     }
 
     function undoLastAction() {
@@ -1728,7 +1754,9 @@
     function archiveCompletedMatch() {
       if (!activeMatch || activeMatch.status !== 'completed') return;
       if (matchHistory.some(m => m.id === activeMatch.id)) return;
-      matchHistory.unshift(JSON.parse(JSON.stringify(activeMatch)));
+      const snap = JSON.parse(JSON.stringify(activeMatch));
+      stripMatchPhotos(snap);
+      matchHistory.unshift(snap);
       if (matchHistory.length > 100) matchHistory = matchHistory.slice(0, 100);
     }
 
@@ -2752,7 +2780,7 @@
       setupDraft.selectedMyPlayerIds.forEach(id => {
         const found = myTeam.players.find(p => p.id === id);
         if (found) {
-          myXI.push({ squadId: found.id, name: found.name, photo: found.photo || '' });
+          myXI.push({ squadId: found.id, name: found.name, photo: '' });
         }
       });
 
@@ -3758,6 +3786,17 @@
       }
       out += `\nScored on *PitchPulse Live*`;
 
+      if (window.AndroidBridge?.copyText) {
+        if (window.AndroidBridge.copyText(out)) {
+          showToast('WhatsApp summary copied!');
+          return;
+        }
+      }
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(out).then(() => {
+          showToast('WhatsApp summary copied!');
+        }).catch(() => {});
+      }
       const ta = document.createElement('textarea');
       ta.value = out;
       ta.style.position = 'fixed';
@@ -4510,9 +4549,15 @@
 
     function downloadLastPoster() {
       if (!window._lastPosterUrl) return;
+      const fname = window._lastPosterFilename || 'PitchPulse-Match-Result.png';
+      if (window.AndroidBridge?.savePng) {
+        const ok = window.AndroidBridge.savePng(window._lastPosterUrl, fname);
+        showToast(ok ? 'Saved to Pictures / Gallery!' : 'Could not save PNG', ok ? 'success' : 'error');
+        return;
+      }
       const a = document.createElement('a');
       a.href = window._lastPosterUrl;
-      a.download = window._lastPosterFilename || 'PitchPulse-Match-Result.png';
+      a.download = fname;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -4521,10 +4566,14 @@
 
     async function shareLastPoster() {
       if (!window._lastPosterUrl) return;
+      const fname = window._lastPosterFilename || 'PitchPulse-Result.png';
+      if (window.AndroidBridge?.sharePng) {
+        if (window.AndroidBridge.sharePng(window._lastPosterUrl, fname, 'PitchPulse Live Match Result')) return;
+      }
       try {
         const res = await fetch(window._lastPosterUrl);
         const blob = await res.blob();
-        const file = new File([blob], window._lastPosterFilename || 'PitchPulse-Result.png', { type: 'image/png' });
+        const file = new File([blob], fname, { type: 'image/png' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ title: 'PitchPulse Live Match Result', files: [file] });
           return;
@@ -4546,6 +4595,7 @@
       if (changed && root.firstElementChild) {
         root.firstElementChild.classList.add('screen-enter');
       }
+      if (typeof requestLiveWakeLock === 'function') requestLiveWakeLock();
     }
 
     function renderApp() {
@@ -6578,11 +6628,82 @@
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') runBackgroundSyncTick();
+      if (document.visibilityState === 'visible') {
+        runBackgroundSyncTick();
+        requestLiveWakeLock();
+      }
     });
     window.addEventListener('focus', () => {
       runBackgroundSyncTick();
     });
+
+    // Android Hardware Back Button Handler (never abruptly exits mid-match)
+    let _lastLiveBackAt = 0;
+    window.__handleAndroidBack = function() {
+      const backdrop = document.getElementById('modalBackdrop');
+      if (backdrop && !backdrop.classList.contains('hidden')) {
+        if (typeof window._cropCancelHandler === 'function') {
+          window._cropCancelHandler();
+        } else {
+          closeModal();
+        }
+        return true;
+      }
+      if (!currentUser) {
+        if (currentScreen === 'guide') {
+          currentScreen = 'home';
+          renderApp();
+          return true;
+        }
+        return false;
+      }
+      if (currentScreen === 'history' && viewingHistoryIdx !== null) {
+        viewingHistoryIdx = null;
+        renderApp();
+        return true;
+      }
+      if (currentScreen === 'setup' && setupStep === 2) {
+        syncOppInputsToDraft();
+        setupStep = 1;
+        renderApp();
+        return true;
+      }
+      if (currentScreen === 'live') {
+        if (liveSubTab !== 'scoring') {
+          liveSubTab = 'scoring';
+          renderApp();
+          return true;
+        }
+        const now = Date.now();
+        if (now - _lastLiveBackAt < 2200) {
+          goHome();
+          return true;
+        }
+        _lastLiveBackAt = now;
+        showToast('Press Back again to go Home (match stays saved)');
+        return true;
+      }
+      if (currentScreen !== 'home') {
+        goHome();
+        return true;
+      }
+      return false;
+    };
+
+    // Keep Screen Awake cleanly during Live Scoring
+    let _wakeLock = null;
+    async function requestLiveWakeLock() {
+      try {
+        if (currentScreen === 'live' && navigator.wakeLock?.request && document.visibilityState === 'visible') {
+          if (!_wakeLock || _wakeLock.released) {
+            _wakeLock = await navigator.wakeLock.request('screen');
+          }
+        } else if (currentScreen !== 'live' && _wakeLock && !_wakeLock.released) {
+          await _wakeLock.release();
+          _wakeLock = null;
+        }
+      } catch (e) {}
+    }
 
     // PWA Install Prompt & Service Worker Registration
     let _deferredInstallPrompt = null;

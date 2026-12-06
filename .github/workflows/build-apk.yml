@@ -27,7 +27,7 @@ jobs:
         run: |
           npm install
           mkdir -p www
-          cp index.html icon.svg manifest.json sw.js www/
+          cp index.html tailwind.js icon.svg manifest.json sw.js www/
           npx cap sync android
 
       - name: Build Debug APK
