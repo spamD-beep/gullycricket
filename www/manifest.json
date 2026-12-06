@@ -1,0 +1,19 @@
+{
+  "name": "PitchPulse Live - Pro Edition",
+  "short_name": "PitchPulse",
+  "description": "Real-time gully & club cricket scoring, squad career stats, and live broadcast sync.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0C1322",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

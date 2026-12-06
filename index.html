@@ -442,6 +442,7 @@
     let authMode = 'login'; // 'login' | 'signup'
     let isSyncing = false;
     let lastLocalMutationAt = 0;
+    let localStateVersion = 0;
 
     function bufToB64(buf) {
       const bytes = new Uint8Array(buf);
@@ -591,6 +592,7 @@
     async function syncToCloud(silent = true) {
       if (!canManageMatchAndScore() || !currentUser.token || !navigator.onLine || isSyncing) return;
       isSyncing = true;
+      const pushVersion = localStateVersion;
       try {
         const res = await fetch(`${API_BASE}/sync/data`, {
           method: 'PUT',
@@ -601,8 +603,10 @@
           body: JSON.stringify({ myTeam, activeMatch, undoHistory, matchHistory })
         });
         if (res.ok) {
-          localStorage.removeItem(pendingSyncKey(currentUser.id));
-          if (!silent) showToast('Synced to MongoDB');
+          if (localStateVersion === pushVersion) {
+            localStorage.removeItem(pendingSyncKey(currentUser.id));
+            if (!silent) showToast('Synced to MongoDB');
+          }
         } else if (res.status === 403 && currentUser?.role === 'player') {
           currentUser.canScore = false;
           localStorage.removeItem(pendingSyncKey(currentUser.id));
@@ -625,6 +629,9 @@
         // Offline or server unreachable - will retry when online
       } finally {
         isSyncing = false;
+        if (canManageMatchAndScore() && localStateVersion !== pushVersion && currentUser?.token && navigator.onLine) {
+          setTimeout(() => syncToCloud(true), 60);
+        }
       }
     }
 
@@ -632,8 +639,9 @@
       if (!currentUser || !currentUser.token || !navigator.onLine) return false;
       if (canManageMatchAndScore() && localStorage.getItem(pendingSyncKey(currentUser.id))) {
         await syncToCloud(true);
-        if (localStorage.getItem(pendingSyncKey(currentUser.id))) return false;
+        if (isSyncing || localStorage.getItem(pendingSyncKey(currentUser.id))) return false;
       }
+      const versionBeforePull = localStateVersion;
       try {
         const res = await fetch(`${API_BASE}/sync/data`, {
           headers: { 'Authorization': `Bearer ${currentUser.token}` }
@@ -670,6 +678,15 @@
             }
           }
         }
+        // Never overwrite fresh local scoring/edits with an older in-flight GET response
+        if (canManageMatchAndScore() && (
+          isSyncing ||
+          localStateVersion !== versionBeforePull ||
+          localStorage.getItem(pendingSyncKey(currentUser.id)) ||
+          (silent && (Date.now() - lastLocalMutationAt < 6000))
+        )) {
+          return false;
+        }
         if (data.myTeam && Array.isArray(data.myTeam.players)) {
           myTeam = data.myTeam;
         }
@@ -694,6 +711,7 @@
       if (!currentUser || !activeEncKey) return;
       const shouldPush = triggerCloudSync && canManageMatchAndScore();
       if (shouldPush) {
+        localStateVersion += 1;
         lastLocalMutationAt = Date.now();
         localStorage.setItem(pendingSyncKey(currentUser.id), '1');
       }
@@ -6519,13 +6537,13 @@
       const chip = document.getElementById('headerOfflineChip');
       if (chip) chip.classList.toggle('hidden', navigator.onLine);
       if (!currentUser || !currentUser.token || !navigator.onLine || isPulling) return;
-      if (Date.now() - lastLocalMutationAt < 2500) return;
       isPulling = true;
       try {
         if (canManageMatchAndScore() && (isSyncing || localStorage.getItem(pendingSyncKey(currentUser.id)))) {
           if (!isSyncing) await syncToCloud(true);
           return;
         }
+        if (canManageMatchAndScore() && (Date.now() - lastLocalMutationAt < 6000)) return;
         const modalOpen = !document.getElementById('modalBackdrop')?.classList.contains('hidden');
         if (currentScreen === 'setup' || modalOpen || (currentScreen === 'history' && openHistoryMenuIdx !== null)) {
           if (currentUser.role === 'player' && currentUser.canScore) {
@@ -6597,7 +6615,7 @@
         btn.classList.remove('inline-flex');
       }
     }
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    if ('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.() && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').catch(() => {});
       });
