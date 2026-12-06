@@ -5,6 +5,7 @@ import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,14 +13,18 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.View;
+import android.view.Window;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -45,8 +50,19 @@ public class MainActivity extends BridgeActivity {
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
+            WebSettings settings = webView.getSettings();
+            if (settings != null) {
+                // Keep layout scaling identical to Web regardless of device Accessibility font size
+                settings.setTextZoom(100);
+                settings.setUseWideViewPort(true);
+                settings.setLoadWithOverviewMode(true);
+            }
+            webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            webView.setVerticalScrollBarEnabled(false);
+            webView.setHorizontalScrollBarEnabled(false);
             webView.addJavascriptInterface(new PitchPulseBridge(this), "AndroidBridge");
         }
+        applySystemBarsTheme(false);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -157,6 +173,31 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void minimizeApp() {
             runOnUiThread(() -> moveTaskToBack(true));
+        }
+
+        @JavascriptInterface
+        public void setSystemTheme(final boolean isDark) {
+            runOnUiThread(() -> applySystemBarsTheme(isDark));
+        }
+    }
+
+    private void applySystemBarsTheme(final boolean isDark) {
+        final int bgColor = Color.parseColor(isDark ? "#0C1322" : "#F4F7FB");
+        final Window window = getWindow();
+        if (window != null) {
+            window.getDecorView().setBackgroundColor(bgColor);
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(!isDark);
+                controller.setAppearanceLightNavigationBars(!isDark);
+            }
+        }
+        final View contentView = findViewById(android.R.id.content);
+        if (contentView != null) {
+            contentView.setBackgroundColor(bgColor);
+        }
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(bgColor);
         }
     }
 }
